@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Class poll · UHV-II</title>
+<style>
+:root{color-scheme:light;font:1rem/1.55 system-ui,sans-serif;background:#eaf0eb;color:#183128}*{box-sizing:border-box}body{margin:0;padding:clamp(.9rem,4vw,2rem)}main{max-width:38rem;margin:clamp(1rem,7vh,4rem) auto;background:#fffdf7;border:1px solid #cbd9cf;border-radius:20px;padding:clamp(1.2rem,5vw,2.35rem);box-shadow:0 12px 45px #18312815}header{display:flex;justify-content:space-between;gap:.75rem;align-items:center;font-weight:700;font-size:.85rem;color:#385e4f}header span{font-weight:600;background:#e9f2ec;padding:.25rem .6rem;border-radius:999px}h1{font:650 clamp(1.85rem,6vw,2.7rem)/1.08 Georgia,serif;letter-spacing:-.035em;margin:1.35rem 0 .8rem}p{margin:.6rem 0;color:#456155}fieldset{border:0;padding:0;margin:1.15rem 0 .5rem;min-width:0}legend{padding:0;margin:0 0 .75rem;font-weight:750}button{display:flex;align-items:center;gap:.8rem;width:100%;border:1px solid #bdcfc5;border-radius:11px;background:#fff;color:#183128;text-align:left;min-height:3.15rem;margin:0 0 .55rem;padding:.65rem .8rem;font:inherit;cursor:pointer}button[aria-pressed=true],button.correct{background:#e6f1e8;border-color:#28674f}button:disabled{cursor:default}button:focus-visible{outline:3px solid #28674f;outline-offset:2px}.letter{display:grid;place-items:center;flex:0 0 1.75rem;height:1.75rem;border-radius:6px;background:#eaf0eb;font-weight:750}.correct .letter{background:#28674f;color:#fff}.status{min-height:1.5em;font-size:.9rem;color:#345e4e}
+</style>
+</head>
+<body>
+<main>
+<header>UHV-II Class Poll <span id="connection" role="status">Connecting</span></header>
+<section aria-labelledby="heading">
+<h1 id="heading">Waiting for the first question</h1>
+<p id="intro">Keep this page open. Questions appear here as the presenter reaches them.</p>
+<div id="options"></div>
+<p id="status" class="status" role="status"></p>
+</section>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const room = location.pathname.split("/").pop();
+const key = "uhv-poll-" + room;
+let client;
+try { client = localStorage.getItem(key); } catch {}
+if (!client) {
+  client = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2,"0")).join("");
+  try { localStorage.setItem(key,client); } catch {}
+}
+const query = new URLSearchParams({room,client});
+const stateUrl = "/api/state?" + query;
+const voteUrl = "/api/vote?" + new URLSearchParams({room});
+let displayed;
+let saving = false;
+let lastPoll = null;
+let reachedQuestion = false;
+function paint(poll) {
+  const signature = JSON.stringify(poll);
+  if (signature === displayed) return;
+  displayed = signature;
+  $("options").replaceChildren();
+  $("status").textContent = "";
+  if (!poll) {
+    $("heading").textContent = reachedQuestion ? "Waiting for the next question" : "Waiting for the first question";
+    $("intro").textContent = "Keep this page open. Questions appear here as the presenter reaches them.";
+    return;
+  }
+  reachedQuestion = true;
+  $("heading").textContent = poll.title;
+  $("intro").textContent = poll.context || (poll.open ? "Choose an answer below." : "Voting is closed.");
+  const group = document.createElement("fieldset");
+  const legend = document.createElement("legend");
+  legend.textContent = poll.prompt;
+  group.append(legend);
+  poll.choices.forEach((choice,index) => {
+    const button = document.createElement("button");
+    const letter = document.createElement("span");
+    letter.className = "letter";
+    letter.textContent = String.fromCharCode(65 + index);
+    button.append(letter,document.createTextNode(choice));
+    button.disabled = !poll.open;
+    button.setAttribute("aria-pressed",String(poll.vote === index));
+    if (poll.correct === index) {
+      button.classList.add("correct");
+      button.append(document.createTextNode(" ✓"));
+    }
+    button.onclick = () => sendVote(poll,index);
+    group.append(button);
+  });
+  $("options").append(group);
+  if (poll.open && poll.vote !== null) $("status").textContent = "Vote sent. You can change it while voting is open.";
+  if (!poll.open && poll.correct !== null) $("status").textContent = "Correct answer: " + String.fromCharCode(65 + poll.correct) + ".";
+}
+async function sendVote(poll,index) {
+  if (saving) return;
+  saving = true;
+  $("status").textContent = "Sending vote…";
+  try {
+    const res = await fetch(voteUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({Id:poll.id,Client:client,Choice:index})});
+    if (!res.ok) throw Error(await res.text());
+    if (lastPoll?.id === poll.id) paint({...lastPoll,vote:index});
+    $("status").textContent = "Vote sent. You can change it while voting is open.";
+  } catch (error) {
+    $("status").textContent = error.message === "Voting has closed." ? error.message : "Vote could not be sent. Try again.";
+  } finally { saving = false; }
+}
+async function sync() {
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(),4500);
+    const res = await fetch(stateUrl,{cache:"no-store",signal:controller.signal}).finally(() => clearTimeout(timeout));
+    if (res.status === 404) {
+      $("connection").textContent = "Session ended";
+      $("heading").textContent = "This session has ended";
+      $("intro").textContent = "Scan the new QR code if the presenter starts another session.";
+      $("options").replaceChildren();
+      $("status").textContent = "";
+      return;
+    }
+    if (!res.ok) throw Error();
+    const {poll} = await res.json();
+    lastPoll = poll;
+    $("connection").textContent = "Connected";
+    if (!saving) paint(poll);
+  } catch { $("connection").textContent = "Reconnecting"; }
+  setTimeout(sync,1000);
+}
+sync();
+</script>
+</body>
+</html>

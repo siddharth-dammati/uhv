@@ -1,0 +1,8 @@
+.env
+.env.*
+!.env.example
+.vercel/
+node_modules/
+
+# Local Windows launcher built from PollServer.cs.
+/Durga Akhil - UHV Slideshow/Start Live Polling.exe
