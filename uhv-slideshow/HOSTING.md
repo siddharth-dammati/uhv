@@ -2,7 +2,7 @@
 
 ## Vercel
 
-1. Import the GitHub repository and set **Root Directory** to `Durga Akhil - UHV Slideshow`. Vercel detects `server.cjs`.
+1. Import the GitHub repository and set **Root Directory** to `uhv-slideshow`. Vercel detects `server.cjs`.
 2. Connect **Upstash Redis** to the project from the Vercel Marketplace. The server accepts `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`, or their `KV_REST_API_URL` and `KV_REST_API_TOKEN` counterparts.
 3. Set `PRESENTER_KEY` for Production to a private, random value of at least 32 characters. Redeploy after configuring these environment variables.
 
